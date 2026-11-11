@@ -1,0 +1,44 @@
+# Mirror the public GitHub upstream into a dedicated branch on a schedule.
+#
+# `main` carries this repository's public adaptations (see docs/upstream-sync.md
+# and docs/open-source-scope.md), so upstream commits are never pushed onto it
+# automatically. Review `upstream/main` and merge it through a PR after the
+# adapter/compatibility checks. To mirror straight onto main instead, set
+# MIRROR_BRANCH to `main` (a protected branch will reject that push).
+#
+# A crontab is bound to one exact branch; pushing this file to `main` is what
+# registers/syncs the scheduled task on the platform.
+
+main:
+  "crontab: 0 3 * * *":        # 03:00 Asia/Shanghai, daily
+    - name: sync-upstream-github
+      env:
+        UPSTREAM_URL: https://github.com/Tencent/LoopForge.git
+        UPSTREAM_BRANCH: main
+        MIRROR_BRANCH: upstream/main
+      stages:
+        - name: mirror upstream branch
+          script: |
+            set -eu
+            git config --global --add safe.directory "$PWD"
+
+            git fetch --no-tags "$UPSTREAM_URL" \
+              "+refs/heads/$UPSTREAM_BRANCH:refs/remotes/upstream/$UPSTREAM_BRANCH"
+            upstream_sha=$(git rev-parse "refs/remotes/upstream/$UPSTREAM_BRANCH")
+            echo "upstream $UPSTREAM_BRANCH = $upstream_sha"
+
+            # CNB_TOKEN is scoped to this repository for crontab pipelines.
+            auth="AUTHORIZATION: basic $(printf 'cnb:%s' "$CNB_TOKEN" | base64 | tr -d '\n')"
+            remote_head=$(git -c "http.extraheader=$auth" ls-remote --heads \
+              "$CNB_REPO_URL_HTTPS" "refs/heads/$MIRROR_BRANCH")
+            current_sha=$(printf '%s\n' "$remote_head" | cut -f1)
+            if [ "$current_sha" = "$upstream_sha" ]; then
+              echo "$MIRROR_BRANCH already up to date"
+              exit 0
+            fi
+
+            # --force only rewrites the mirror branch; -o ci.skip avoids
+            # triggering push pipelines for the mirror update.
+            git -c "http.extraheader=$auth" push --force -o ci.skip \
+              "$CNB_REPO_URL_HTTPS" "$upstream_sha:refs/heads/$MIRROR_BRANCH"
+            echo "$MIRROR_BRANCH updated to $upstream_sha"
