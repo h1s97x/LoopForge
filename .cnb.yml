@@ -42,3 +42,18 @@ main:
             git -c "http.extraheader=$auth" push --force -o ci.skip \
               "$CNB_REPO_URL_HTTPS" "$upstream_sha:refs/heads/$MIRROR_BRANCH"
             echo "$MIRROR_BRANCH updated to $upstream_sha"
+  push:
+    - name: sync-to-github
+      imports:
+        - https://cnb.cool/h1s97x/secret-env/-/blob/main/env.yml
+      stages:
+        - name: sync to github
+          image: tencentcom/git-sync
+          settings:
+            target_url: https://github.com/h1s97x/LoopForge.git
+            auth_type: https
+            username: ${GITHUB_USERNAME}
+            password: ${GITHUB_TOKEN}
+            branch: main
+            push_tags: true
+            sync_mode: rebase
